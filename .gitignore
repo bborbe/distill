@@ -22,5 +22,4 @@ gha-creds-*.json
 /specs/log
 /specs/in-progress/*.lock
 /bin/
-/dist
 /distill
