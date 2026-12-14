@@ -156,19 +156,23 @@ after a `system.md` change is a full cold recompile (every cache entry invalidat
 
 **After regenerating**: `grep -c 'No task request' <CLAUDE.md>` must be 0 in both files.
 
-## GitHub Release — created by the releaser, and it ships the cask
+## GitHub Release — the releaser tags, the local release script ships the cask
 
 `github-releaser-agent` (`ben-s-github-releaser[bot]`) cuts the tag **and** creates the
 GitHub Release in the same pass, taking the `## vX.Y.Z` CHANGELOG section as its notes.
-`.github/workflows/release.yml` then triggers on `release: published`, runs goreleaser,
-attaches the darwin/linux archives, and pushes the cask to
-[`bborbe/homebrew-tap`](https://github.com/bborbe/homebrew-tap). So on the current setup the
-tap follows every tag and there is no manual publish step.
 
-⚠️ **This section said the opposite until 2026-11-11, and the history is on its side.** Of
-the 31 tags up to `v0.9.7`, only `v0.6.0` ever had a Release — the tap sat 18 versions behind
-and `brew install` served a binary built 2026-08-09. The releaser's behaviour changed at some
-point between `v0.9.7` and `v0.10.0`; nothing in this repo documents when. `make release-status`
+The assets and the cask are then published **locally** by `scripts/release.sh` (run on the
+tagged commit). The Darwin binary is signed with the login-keychain `bborbe local codesign`
+identity before it is archived — `builds[].hooks.post` runs `scripts/sign-darwin.sh` — and a
+CI runner holds no signing key, so the release cannot run there. The script refuses to build
+when the identity is absent, uploads the archives, and pushes the cask to
+[`bborbe/homebrew-tap`](https://github.com/bborbe/homebrew-tap). There is no CI release
+workflow; this is the only publish step.
+
+⚠️ **This section said the opposite until 2026-11-11, and the history is on its side.** Of the 31 tags up
+to `v0.9.7`, only `v0.6.0` ever had a Release — the tap sat 18 versions behind and `brew
+install` served a binary built 2026-08-09. The releaser's behaviour changed at some point
+between `v0.9.7` and `v0.10.0`; nothing in this repo documents when. `make release-status`
 is the live check, and it is the only claim here you should trust without re-verifying.
 
 Manual creation is the **fallback** — for a stalled releaser, or a release that has to be
@@ -195,19 +199,21 @@ Before a **manual** publish, all three should hold:
 `make release-status` is the canary for all of this: it exits non-zero when the cask has
 fallen behind the latest tag, which is the shape a stalled releaser takes.
 
-After any release — automatic or manual — confirm the cask actually shipped; creating the
-Release only *starts* the workflow:
+After any release — automatic or manual — confirm the cask actually shipped; the tag alone
+publishes nothing, and the local release script is the step that moves the cask:
 
 ```bash
-gh run list --workflow=release.yml --limit 1          # workflow ran and succeeded
+git tag --points-at HEAD                              # you are on the release tag
+./scripts/release.sh                                  # signs, uploads, pushes the cask
 gh release view "$TAG" --json assets --jq '.assets[].name'   # archives attached
 gh api repos/bborbe/homebrew-tap/contents/Casks/distill.rb --jq '.content' \
   | base64 -d | grep -E '^\s+version\s+'              # cask at the new version
 brew update && brew install bborbe/tap/distill && distill --version
 ```
 
-If the workflow never ran, the Release was created as a **draft** — drafts do not fire
-`release: published`. Publish it (`gh release edit "$TAG" --draft=false`).
+`./scripts/release.sh` refuses to run off a tag and refuses to build when the signing
+identity is absent from the login keychain, so a mis-timed or unsigned publish fails loudly
+instead of shipping a `cdhash`-bound binary.
 
 ## See also
 
