@@ -66,16 +66,16 @@ func neutralDir() string {
 	return os.TempDir()
 }
 
-// Run executes `claude --print --output-format stream-json --verbose
-// --strict-mcp-config --system-prompt <systemPrompt> --setting-sources ""
-// --tools "" --disable-slash-commands --no-session-persistence [--model m]`,
-// sends prompt on stdin, parses stdout stream-JSON, and returns the final
-// `result` event's text. Trailing whitespace is trimmed.
 // claudeWaitDelay bounds how long the scanner waits on the claude stdout pipe
 // after the context is cancelled. A child that leaves a grandchild holding the
 // pipe would otherwise keep the scanner blocked until the grandchild exits.
 const claudeWaitDelay = 200 * time.Millisecond
 
+// Run executes `claude --print --output-format stream-json --verbose
+// --strict-mcp-config --system-prompt <systemPrompt> --setting-sources ""
+// --tools "" --disable-slash-commands --no-session-persistence [--model m]`,
+// sends prompt on stdin, parses stdout stream-JSON, and returns the final
+// `result` event's text. Trailing whitespace is trimmed.
 func (r *runner) Run(
 	ctx context.Context,
 	model string,
