@@ -125,11 +125,18 @@ func runUntilSignal(
 
 // runSignalled retries when the process died from the default signal action
 // (exit code -1, handler not installed yet) so that race can never pass and
-// does not flake.
-func runSignalled(sig syscall.Signal, env []string, proveBlocked func(), args ...string) signalRun {
+// does not flake. reset runs before every attempt and clears the marker the
+// proof function waits for, so a retry never reads the previous attempt's
+// stale pid file.
+func runSignalled(
+	sig syscall.Signal, env []string, reset func(), proveBlocked func(), args ...string,
+) signalRun {
 	GinkgoHelper()
 	var result signalRun
 	for attempt := 0; attempt < 3; attempt++ {
+		if reset != nil {
+			reset()
+		}
 		result = runUntilSignal(sig, env, proveBlocked, args...)
 		if result.exitCode != -1 {
 			return result
@@ -205,9 +212,14 @@ var _ = Describe("Signal handling", func() {
 					return strings.TrimSpace(string(data))
 				}, 15*time.Second, 50*time.Millisecond).ShouldNot(BeEmpty())
 			}
+			reset := func() {
+				killPidFile(pidFile)
+				_ = os.Remove(pidFile)
+			}
 			result := runSignalled(
 				sig,
 				env,
+				reset,
 				proveBlocked,
 				"--source",
 				src,
