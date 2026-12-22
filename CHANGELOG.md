@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## v0.11.1
 
 - fix: stop waiting on the claude stdout pipe when SIGINT/SIGTERM cancels a run while a grandchild still holds the pipe, and exit non-zero
 
