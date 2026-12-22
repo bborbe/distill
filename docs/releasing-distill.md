@@ -21,7 +21,7 @@ pass with a mocked Runner while the live invocation is wrong. So before every in
 
 ```bash
 # 1. Build a fresh binary (NOT the installed one)
-go build -C ~/Documents/workspaces/distill -o /tmp/new-distill .
+go build -C ~/code/distill -o /tmp/new-distill .
 
 # 2. Walk each scenario against /tmp/new-distill
 ls scenarios/*.md   # 001-compile-anti-injection.md (+ any later ones)
@@ -146,7 +146,7 @@ task if you want the drift to announce itself.
 cd ~/.claude && make install-distill   # go install github.com/bborbe/distill@latest
 # then regenerate the CLAUDE.md files with the new binary:
 cd ~/.claude && make generate                          # global ~/.claude/CLAUDE.md
-cd ~/Documents/Obsidian/Personal/.claude && make generate   # vault CLAUDE.md
+cd ~/vaults/private-personal/.claude && make generate   # vault CLAUDE.md
 ```
 
 Both consumers read the source rule folders and rewrite their `CLAUDE.md`. The first run

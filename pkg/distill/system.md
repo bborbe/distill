@@ -122,7 +122,7 @@ Example — fenced commands:
 
   ```
   # ❌ Never — runs ALL subdirs, 10+ min
-  cd ~/Documents/workspaces/trading && make test
+  cd ~/code/trading && make test
 
   # ✅ Always — service dir only
   cd core/signal/notification && make precommit
@@ -149,7 +149,7 @@ Example — table:
 
   | Content | Location |
   |---|---|
-  | Trading / finance | `~/Documents/Obsidian/Trading/` (separate vault) |
+  | Trading / finance | `~/vaults/private-trading/` (separate vault) |
   | Work / employment | Octopus vault |
   | General knowledge | `50 Knowledge Base/` |
   | Personal projects | folders `71-79` |
@@ -176,7 +176,7 @@ These must appear in the output exactly as in the input, character-for-character
 
 - Command names: `git`, `kubectl`, `claude`, `vault-cli`, `make`, `gh`, `distill`, etc.
 - Flag names: `--source`, `--output`, `-C`, `--print`, `--model`, etc.
-- File paths: `~/.claude/CLAUDE.md`, `~/Documents/workspaces/trading`, `pkg/distill/`, etc.
+- File paths: `~/.claude/CLAUDE.md`, `~/code/trading`, `pkg/distill/`, etc.
 - Env vars: `DISTILL_VAULT_CLAUDE_MD`, `GOPRIVATE`, `CLAUDE_CONFIG_DIR`, etc.
 - Repo and org names: `bborbe`, `bborbe/distill`, `bborbe/vault-cli` (note: exactly `bborbe`, never `bborge`, `bborbo`, or other variant).
 - Slash commands: `/vault-cli:read-guides`, `/dark-factory:audit-spec`, `/coding:check-guides`, etc.

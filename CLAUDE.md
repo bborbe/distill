@@ -28,7 +28,7 @@
 
 ### Choosing a Flow
 
-**Canonical guide: `~/Documents/workspaces/dark-factory/docs/choosing-a-flow.md`** — read it, don't second-guess from memory.
+**Canonical guide: `~/code/dark-factory/docs/choosing-a-flow.md`** — read it, don't second-guess from memory.
 
 30-second decision:
 
