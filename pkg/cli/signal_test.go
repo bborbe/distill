@@ -15,35 +15,34 @@ import (
 	"strings"
 	"sync"
 	"syscall"
-	"testing"
 	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 )
 
 var (
-	buildOnce sync.Once
-	builtBin  string
-	errBuild  error
+	signalBuildOnce sync.Once
+	signalBinary    string
+	errSignalBuild  error
 )
 
-func cliBinary(t *testing.T) string {
-	t.Helper()
-	buildOnce.Do(func() {
+func cliBinary() string {
+	signalBuildOnce.Do(func() {
 		dir, err := os.MkdirTemp("", "distill-signal-bin-*")
 		if err != nil {
-			errBuild = err
+			errSignalBuild = err
 			return
 		}
-		builtBin = filepath.Join(dir, "distill")
-		cmd := exec.Command("go", "build", "-o", builtBin, "github.com/bborbe/distill")
+		signalBinary = filepath.Join(dir, "distill")
+		cmd := exec.Command("go", "build", "-o", signalBinary, "github.com/bborbe/distill")
 		out, err := cmd.CombinedOutput()
 		if err != nil {
-			errBuild = fmt.Errorf("go build: %v\n%s", err, out)
+			errSignalBuild = fmt.Errorf("go build: %v\n%s", err, out)
 		}
 	})
-	if errBuild != nil {
-		t.Fatalf("build distill binary: %v", errBuild)
-	}
-	return builtBin
+	Expect(errSignalBuild).NotTo(HaveOccurred())
+	return signalBinary
 }
 
 type signalRun struct {
@@ -53,52 +52,54 @@ type signalRun struct {
 	stderr   string
 }
 
-// runUntilSignal starts the binary with stdin left open, waits for it to reach
-// its blocking state, confirms it is still running, sends sig and waits for
-// exit. A process that already exited before the signal is a test failure.
-func runUntilSignal(t *testing.T, sig syscall.Signal, env []string, args ...string) signalRun {
-	t.Helper()
-	cmd := exec.Command(cliBinary(t), args...)
+// runUntilSignal starts the binary with stdin left open, waits for proveBlocked
+// to confirm the child was spawned (never a bare sleep: a signal sent before
+// the handler is installed kills the process by default and reads as a false
+// pass), sends sig and waits for exit.
+func runUntilSignal(
+	sig syscall.Signal,
+	env []string,
+	proveBlocked func(),
+	args ...string,
+) signalRun {
+	GinkgoHelper()
+	cmd := exec.Command(cliBinary(), args...)
 	cmd.Env = env
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatalf("stdin pipe: %v", err)
-	}
+	Expect(err).NotTo(HaveOccurred())
 	defer func() { _ = stdin.Close() }()
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start: %v", err)
-	}
+	Expect(cmd.Start()).To(Succeed())
 
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 
-	time.Sleep(time.Second)
+	proveBlocked()
 	select {
-	case err := <-done:
-		t.Fatalf(
-			"process exited before signal (%v):\nstdout: %s\nstderr: %s",
-			err,
-			stdout.String(),
-			stderr.String(),
+	case waitErr := <-done:
+		Fail(
+			fmt.Sprintf(
+				"process exited before signal (%v):\nstdout: %s\nstderr: %s",
+				waitErr,
+				stdout.String(),
+				stderr.String(),
+			),
 		)
 	default:
 	}
 
-	if err := cmd.Process.Signal(sig); err != nil {
-		t.Fatalf("send %s: %v", sig, err)
-	}
+	Expect(cmd.Process.Signal(sig)).To(Succeed())
 	start := time.Now()
 	select {
-	case err := <-done:
+	case waitErr := <-done:
 		elapsed := time.Since(start)
 		code := 0
-		if err != nil {
+		if waitErr != nil {
 			var exitErr *exec.ExitError
-			if !stderrors.As(err, &exitErr) {
-				t.Fatalf("wait: %v", err)
+			if !stderrors.As(waitErr, &exitErr) {
+				Fail(fmt.Sprintf("wait: %v", waitErr))
 			}
 			code = exitErr.ExitCode()
 		}
@@ -110,14 +111,31 @@ func runUntilSignal(t *testing.T, sig syscall.Signal, env []string, args ...stri
 		}
 	case <-time.After(5 * time.Second):
 		_ = cmd.Process.Kill()
-		t.Fatalf(
-			"process still running 5s after %s:\nstdout: %s\nstderr: %s",
-			sig,
-			stdout.String(),
-			stderr.String(),
+		Fail(
+			fmt.Sprintf(
+				"process still running 5s after %s:\nstdout: %s\nstderr: %s",
+				sig,
+				stdout.String(),
+				stderr.String(),
+			),
 		)
 		return signalRun{}
 	}
+}
+
+// runSignalled retries when the process died from the default signal action
+// (exit code -1, handler not installed yet) so that race can never pass and
+// does not flake.
+func runSignalled(sig syscall.Signal, env []string, proveBlocked func(), args ...string) signalRun {
+	GinkgoHelper()
+	var result signalRun
+	for attempt := 0; attempt < 3; attempt++ {
+		result = runUntilSignal(sig, env, proveBlocked, args...)
+		if result.exitCode != -1 {
+			return result
+		}
+	}
+	return result
 }
 
 func signalEnv(overrides map[string]string) []string {
@@ -148,52 +166,62 @@ func killPidFile(pidFile string) {
 }
 
 // setupFakeClaude writes a claude stub that spawns a grandchild holding the
-// stdout pipe open, and returns the source dir, output path, fake bin dir and
-// the grandchild pid file.
-func setupFakeClaude(t *testing.T) (string, string, string, string) {
-	t.Helper()
-	tmp := t.TempDir()
+// stdout pipe open and records its pid, and returns the source dir, output
+// path, fake bin dir and the grandchild pid file.
+func setupFakeClaude() (string, string, string, string) {
+	GinkgoHelper()
+	tmp, err := os.MkdirTemp("", "distill-signal-*")
+	Expect(err).NotTo(HaveOccurred())
+	DeferCleanup(func() { _ = os.RemoveAll(tmp) })
 	src := filepath.Join(tmp, "sources")
-	if err := os.MkdirAll(src, 0o755); err != nil {
-		t.Fatalf("create source dir: %v", err)
-	}
+	Expect(os.MkdirAll(src, 0o755)).To(Succeed())
 	rule := "---\ndistill:\n  section: Git\n  id: a\n---\nbody A\n"
-	if err := os.WriteFile(filepath.Join(src, "a.md"), []byte(rule), 0o644); err != nil {
-		t.Fatalf("write rule: %v", err)
-	}
+	Expect(os.WriteFile(filepath.Join(src, "a.md"), []byte(rule), 0o644)).To(Succeed())
 	fakeBin := filepath.Join(tmp, "bin")
-	if err := os.MkdirAll(fakeBin, 0o755); err != nil {
-		t.Fatalf("create fake bin dir: %v", err)
-	}
+	Expect(os.MkdirAll(fakeBin, 0o755)).To(Succeed())
 	pidFile := filepath.Join(tmp, "grandchild.pid")
 	script := "#!/bin/sh\nsleep 30 &\necho $! > \"$FAKE_CLAUDE_PIDFILE\"\nwait\n"
-	if err := os.WriteFile(filepath.Join(fakeBin, "claude"), []byte(script), 0o755); err != nil {
-		t.Fatalf("write claude stub: %v", err)
-	}
+	Expect(os.WriteFile(filepath.Join(fakeBin, "claude"), []byte(script), 0o755)).To(Succeed())
 	return src, filepath.Join(tmp, "out.md"), fakeBin, pidFile
 }
 
-func TestGrandchildHoldingStdoutStopsOnSignal(t *testing.T) {
-	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
-		t.Run(sig.String(), func(t *testing.T) {
-			src, out, fakeBin, pidFile := setupFakeClaude(t)
-			defer killPidFile(pidFile)
+var _ = Describe("Signal handling", func() {
+	DescribeTable("a grandchild holding stdout ends on signal with a non-zero status within 1s",
+		func(sig syscall.Signal) {
+			src, out, fakeBin, pidFile := setupFakeClaude()
+			DeferCleanup(func() { killPidFile(pidFile) })
 			env := signalEnv(map[string]string{
 				"PATH":                fakeBin + string(os.PathListSeparator) + os.Getenv("PATH"),
 				"FAKE_CLAUDE_PIDFILE": pidFile,
 			})
-			result := runUntilSignal(t, sig, env, "--source", src, "--output", out, "--no-cache")
-			if result.exitCode == 0 {
-				t.Errorf(
-					"exit status = 0 after %s, want non-zero\nstdout: %s\nstderr: %s",
-					sig,
-					result.stdout,
-					result.stderr,
-				)
+			proveBlocked := func() {
+				// The pid file appears once the fake claude child has spawned its
+				// grandchild: the handler is installed and the pipe is held open.
+				Eventually(func() string {
+					data, err := os.ReadFile(pidFile)
+					if err != nil {
+						return ""
+					}
+					return strings.TrimSpace(string(data))
+				}, 15*time.Second, 50*time.Millisecond).ShouldNot(BeEmpty())
 			}
-			if result.elapsed >= time.Second {
-				t.Errorf("exit took %v after %s, want under 1s", result.elapsed, sig)
-			}
-		})
-	}
-}
+			result := runSignalled(
+				sig,
+				env,
+				proveBlocked,
+				"--source",
+				src,
+				"--output",
+				out,
+				"--no-cache",
+			)
+			// Exit code -1 is a signal-killed process, not the fix's non-zero exit.
+			Expect(
+				result.exitCode,
+			).To(BeNumerically(">", 0), "stdout: %s\nstderr: %s", result.stdout, result.stderr)
+			Expect(result.elapsed).To(BeNumerically("<", time.Second))
+		},
+		Entry("SIGINT", syscall.SIGINT),
+		Entry("SIGTERM", syscall.SIGTERM),
+	)
+})
