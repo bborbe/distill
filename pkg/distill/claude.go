@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/bborbe/errors"
 )
@@ -65,6 +66,11 @@ func neutralDir() string {
 	return os.TempDir()
 }
 
+// claudeWaitDelay bounds how long the scanner waits on the claude stdout pipe
+// after the context is cancelled. A child that leaves a grandchild holding the
+// pipe would otherwise keep the scanner blocked until the grandchild exits.
+const claudeWaitDelay = 200 * time.Millisecond
+
 // Run executes `claude --print --output-format stream-json --verbose
 // --strict-mcp-config --system-prompt <systemPrompt> --setting-sources ""
 // --tools "" --disable-slash-commands --no-session-persistence [--model m]`,
@@ -80,16 +86,41 @@ func (r *runner) Run(
 	cmd := exec.CommandContext(ctx, "claude", args...)
 	cmd.Dir = neutralDir()
 	cmd.Stdin = bytes.NewBufferString(prompt)
-	stdoutPipe, err := cmd.StdoutPipe()
+	cmd.WaitDelay = claudeWaitDelay
+	stdoutReader, stdoutWriter, err := os.Pipe()
 	if err != nil {
 		return "", errors.Wrap(ctx, err, "create stdout pipe")
 	}
 	var stderr bytes.Buffer
+	cmd.Stdout = stdoutWriter
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
+		_ = stdoutReader.Close()
+		_ = stdoutWriter.Close()
 		return "", errors.Wrapf(ctx, err, "start claude CLI (is `claude` on $PATH?)")
 	}
-	result := scanResult(stdoutPipe)
+	// Close the parent's write end: the scanner sees EOF once the child and
+	// every process that inherited its stdout have exited.
+	_ = stdoutWriter.Close()
+	// After a cancellation, close the read end once claudeWaitDelay has passed
+	// so a grandchild holding the stdout pipe cannot keep the scanner blocked.
+	scanDone := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			timer := time.NewTimer(claudeWaitDelay)
+			defer timer.Stop()
+			select {
+			case <-timer.C:
+				_ = stdoutReader.Close()
+			case <-scanDone:
+			}
+		case <-scanDone:
+		}
+	}()
+	result := scanResult(stdoutReader)
+	close(scanDone)
+	_ = stdoutReader.Close()
 	if err := cmd.Wait(); err != nil {
 		tail := tailLine(stderr.String(), 512)
 		return "", errors.Wrapf(ctx, err, "claude CLI failed: %s", tail)
