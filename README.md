@@ -111,7 +111,7 @@ Use `--no-cache` to bypass cache load and save for a single run (useful when you
 
 ## Make integration
 
-A typical setup with two `make generate` targets — one for global `~/.claude/CLAUDE.md`, one for vault `~/Documents/Obsidian/Personal/CLAUDE.md`:
+A typical setup with two `make generate` targets — one for global `~/.claude/CLAUDE.md`, one for vault `~/vaults/private-personal/CLAUDE.md`:
 
 ```makefile
 # ~/.claude/Makefile

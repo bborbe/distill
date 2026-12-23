@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- fix: docs, README and the system prompt name the new `~/code` and `~/vaults` paths
+
 ## v0.11.1
 
 - fix: stop waiting on the claude stdout pipe when SIGINT/SIGTERM cancels a run while a grandchild still holds the pipe, and exit non-zero
