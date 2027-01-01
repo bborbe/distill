@@ -3,7 +3,7 @@ module github.com/bborbe/distill
 go 1.27.5
 
 require (
-	github.com/bborbe/errors v1.7.2
+	github.com/bborbe/errors v1.7.5
 	github.com/onsi/ginkgo/v2 v2.35.0
 	github.com/onsi/gomega v1.44.0
 	github.com/spf13/cobra v1.10.2

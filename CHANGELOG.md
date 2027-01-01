@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- chore: update github.com/bborbe/errors to v1.7.5
+
 ## v0.11.2
 
 - fix: docs, README and the system prompt name the new `~/code` and `~/vaults` paths
